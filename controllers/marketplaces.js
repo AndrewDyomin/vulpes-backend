@@ -253,7 +253,7 @@ async function horoshopUpdatePrice(req, res) {
           }
 
           if (target.pvp_recommended && target.pvp_recommended !== "0") {
-            const recommendedPrice = Math.round(Number(target.pvp_recommended) * eurSell * markup);
+            const recommendedPrice = Math.round(Number(target.pvp_recommended) * eurSell);
             const difference = Math.round((Math.abs(product?.price - recommendedPrice) / product?.price) * 100);
 
             if (difference >= 3) {
