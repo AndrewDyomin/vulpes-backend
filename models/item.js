@@ -283,6 +283,10 @@ const itemSchema = new mongoose.Schema({
       type: Number,
       default: 0,
     },
+  },
+  downloads: {
+    type: Array,
+    default: [],
   }
 });
 

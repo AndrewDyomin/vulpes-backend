@@ -197,7 +197,7 @@ async function horoshopUpdatePrice(req, res) {
           if (target?.moteaPrice?.UAH && target.moteaPrice.UAH !== 0) {
             const difference = Math.round((Math.abs(product?.price_old - (target?.moteaPrice?.UAH * markup)) / product?.price_old) * 100);
 
-            if (difference >= 5 && product.brand?.value?.ua !== 'Puig' && product.brand?.value?.ua !== 'MRA') {
+            if (difference >= 2 && product.brand?.value?.ua !== 'Puig' && product.brand?.value?.ua !== 'MRA') {
               updated.price = Math.round(target?.moteaPrice?.UAH * markup * 0.85);
               // TO BLACK FRIDAY
               // updated.price = Math.round(target?.moteaPrice?.UAH * markup * 0.75);
@@ -209,7 +209,7 @@ async function horoshopUpdatePrice(req, res) {
                 updated.price_old = Math.round(target.vendorprice * 2.35);
                 autoIncreased.push({ article: product.article, price: target.moteaPrice.UAH, newPrice: updated.price })
               }
-            } else if (difference >= 5 && (product.brand?.value?.ua === 'Puig' || product.brand?.value?.ua === 'MRA')) {
+            } else if (difference >= 2 && (product.brand?.value?.ua === 'Puig' || product.brand?.value?.ua === 'MRA')) {
               updated.price = Math.round(target?.moteaPrice?.UAH * markup);
               updated.price_old = Math.round(target?.moteaPrice?.UAH * markup);
               if (target.vendorprice && target.vendorprice * 2 > updated.price) {
@@ -256,7 +256,7 @@ async function horoshopUpdatePrice(req, res) {
             const recommendedPrice = Math.round(Number(target.pvp_recommended) * eurSell);
             const difference = Math.round((Math.abs(product?.price - recommendedPrice) / product?.price) * 100);
 
-            if (difference >= 3) {
+            if (difference >= 1) {
               updated.price = recommendedPrice;
               updated.price_old = recommendedPrice;
             }
