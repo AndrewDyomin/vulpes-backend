@@ -1,15 +1,18 @@
 const fs = require("fs/promises");
+const fsSync = require("fs");
 const path = require("path");
 const parseMyPdf = require("../helpers/parseInvoice");
 const XLSX = require("xlsx");
 const Product = require("../models/item");
 const Marketplaces = require("../models/marketplaces");
 const TmpTables = require("../models/tmpTables");
+const Media = require("../models/media");
 const { generateFeed } = require("../helpers/zakupka");
 const { generateFeedsForMarketplaces } = require("../helpers/feedGenerator");
 const { createXml } = require("../helpers/googleAdsFeedGenerator");
 const sendTelegramMessage = require("../helpers/sendTelegramMessage");
 const { default: axios } = require("axios");
+const { google } = require("googleapis");
 
 function read(workbook) {
   const sheetName = workbook.SheetNames[0];
@@ -280,11 +283,152 @@ async function getXmlToGMC(req, res) {
   }
 }
 
+async function getAllMediaFiles(req, res) {
+  const page = parseInt(req.query?.page) || 1;
+  const limit = parseInt(req.query?.limit) || 20;
+  const filter = req.query?.filter === '' ? {} : {}; // <----- ПРОПИШИ ФИЛЬТР
+  const skip = (page - 1) * limit;
+
+  try {
+    const [files, total] = await Promise.all([
+      Media.find(filter).sort({ _id: 1 }).skip(skip).limit(limit).exec(),
+      Media.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
+
+    return res.status(200).json({
+      files,
+      pagination: {
+        total,
+        totalPages,
+        currentPage: page,
+        pageSize: limit,
+      },
+    });
+  } catch(err) {
+    console.log(err);
+  }
+}
+
+async function uploadMedia(req, res, next) {
+  const filePath = req.file.path;
+  const { user } = req.user;
+  const { _id, name } = req.body;
+  console.log(_id)
+
+  try {
+    if (!user?.oauthRefreshToken) {
+      throw new Error('invalid_grant')
+    }
+    if (req?.file?.mimetype !== 'application/pdf') {
+      throw new Error('.pdf files only');
+    }
+    if (!_id) {
+      throw new Error('id is required')
+    }
+
+    const target = await Media.findById(_id);
+
+    if (!target) {
+      throw new Error('a file with this ID was not found')
+    }
+
+    const oauth2Client = new google.auth.OAuth2(
+      process.env.OAUTH_CLIENT_ID,
+      process.env.OAUTH_CLIENT_SECRET,
+      'https://developers.google.com/oauthplayground'
+    );
+
+    oauth2Client.setCredentials({
+      refresh_token: user?.oauthRefreshToken,
+    });
+
+    const drive = google.drive({ version: 'v3', auth: oauth2Client, });
+    const rootFolderId = process.env.MEDIA_FILES_DRIVE;
+
+    const newFile = await drive.files.create({
+      requestBody: {
+        name: name.replace('.pdf', ''),
+        parents: [rootFolderId],
+      },
+      media: {
+        mimeType: 'application/pdf',
+        body: fsSync.createReadStream(filePath),
+      },
+      fields: 'id',
+    });
+
+    // console.log('newFile-Data - documentId -', newFile.data);
+    // console.log('newFile-Data - FILE -', name.replace('.pdf', ''));
+
+    await Media.findByIdAndUpdate(_id, { translated: `https://drive.google.com/file/d/${newFile.data.id}/view?usp=sharing`, translatedName: name.replace('.pdf', '') })
+    res.status(200).send({ message: 'file saved' });
+  } catch(err) {
+    console.log(err);
+    next(err);
+  } finally {
+    await fs.unlink(filePath);
+    console.log('tmp file deleted')
+  }
+}
+
+async function removeFileTranslate(req, res, next) {
+  const { user } = req.user;
+  if (!['owner', 'manager'].includes(user?.role)) {
+    throw new Error('you dont have an access');
+  }
+  const { _id } = req.body;
+  if (!_id) {
+    throw new Error('id is required');
+  }
+
+  try {
+    const target = await Media.findById(_id);
+    if (!target || !target?.translated) {
+      throw new Error('a translated file with this id was not found');
+    }
+
+    const fileId = target.translated.match(/\/file\/d\/([^/]+)/)?.[1];
+
+    if (!fileId) {
+      throw new Error('Некорректная ссылка Google Drive');
+    }
+
+    const oauth2Client = new google.auth.OAuth2(
+      process.env.OAUTH_CLIENT_ID,
+      process.env.OAUTH_CLIENT_SECRET,
+      'https://developers.google.com/oauthplayground'
+    );
+
+    oauth2Client.setCredentials({
+      refresh_token: user?.oauthRefreshToken,
+    });
+
+    const drive = google.drive({ version: 'v3', auth: oauth2Client, });
+    await drive.files.update({
+      fileId,
+      requestBody: { trashed: true },
+    });
+
+    target.translated = null;
+    await target.save();
+
+    res.status(200).send({ message: 'file translate trashed' })
+  } catch(err) {
+    console.log(err);
+    next(err);
+  }
+}
+
 module.exports = { 
+  uploadMedia,
   getXmlToGMC,
   getXmlFromId, 
   uploadInvoice, 
   getXmlToZakupka, 
   saveAdStatistic,
+  getAllMediaFiles,
   uploadAdStatistic,
-  downloadBrokerTable, };
+  downloadBrokerTable,
+  removeFileTranslate, };
