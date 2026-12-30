@@ -22,5 +22,7 @@ router.get("/all-purchase-requests", isAuth, ProductsController.getAllPurchaseRe
 router.post("/update-category", isAuth, ProductsController.updateCategory);
 router.get("/get-products-from-sd", isAuth, ProductsController.getProductsFromSd);
 router.post("/sended-products", partAuth, ProductsController.chechSendedProducts);
+router.get("/get-with-media", partAuth, ProductsController.getProductsWithMedia);
+router.post("/check-products-media-files", isAuth, ProductsController.checkProductsMediaFiles);
 
 module.exports = router;

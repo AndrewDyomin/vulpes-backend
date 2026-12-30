@@ -1,13 +1,15 @@
 const axios = require('axios');
+const cheerio = require("cheerio");
 // const xml2js = require('xml2js');
 const ExcelJS = require("exceljs");
 const Product = require("../models/item");
 const Categories = require("../models/categories");
-const MoteaProduct = require("../models/moteaItem");
+// const MoteaProduct = require("../models/moteaItem");
 const User = require("../models/user");
 const MoteaItem = require("../models/moteaItem");
 const Bikes = require("../models/bikes");
 const PurchaseRequest = require("../models/purchaseRequest");
+const Media = require("../models/media");
 const mongoose = require("mongoose");
 const fs = require("fs");
 const path = require("path");
@@ -24,6 +26,10 @@ const getMoteaFeedItem = require("../helpers/getMoteaFeedItem");
 const chatId = process.env.ADMIN_CHAT_ID;
 const DB_MOTEA_FEED_URI = process.env.DB_MOTEA_FEED_URI;
 const MAIN_DB_URI = process.env.DB_URI;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function getToken() {
   const user = await User.findOne({ name: "horoshop" }).exec();
@@ -840,6 +846,122 @@ async function chechSendedProducts(req, res) {
   }
 }
 
+async function getProductsWithMedia(req, res) {
+  function parseFilter(string) {
+    const query = { downloads: { $exists: true } };
+
+    return query;
+  }
+
+  const page = parseInt(req.query?.page) || 1;
+  const limit = parseInt(req.query?.limit) || 20;
+  const filter = parseFilter(req.query?.filter || '');
+  const skip = (page - 1) * limit;
+
+  try {
+    const [products, total] = await Promise.all([
+      Product.find(filter, { article: 1, name: 1, images: 1, downloads: 1, downloadsAttached: 1, url: 1 }).sort({ _id: 1 }).skip(skip).limit(limit).exec(),
+      Product.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
+
+    res.status(200).json({
+      products,
+      pagination: {
+        total,
+        totalPages,
+        currentPage: page,
+        pageSize: limit,
+      },
+    });
+  } catch(err) {
+    console.log(err);
+    res.status(500).send({message: 'Something went wrong'})
+  }
+}
+
+async function extractHtml(body) {
+  const MAX_SIZE = 500_000; // 500 KB
+  let size = 0;
+  const chunks = [];
+
+  for await (const chunk of body) {
+    size += chunk.length;
+    if (size > MAX_SIZE) break;
+    chunks.push(chunk);
+  }
+
+  const html = Buffer.concat(chunks).toString("utf8");
+  const $ = cheerio.load(html);
+  const container = $(".files__list").first();
+  // if (!container.length) return null;
+
+  console.log("Контейнер на странице", container)
+}
+
+async function processHoroshopMediaProducts(taskId, io, array, user) {
+  try {
+    let page = 1;
+    let limit = array?.length ? 0 : 100;
+    const total = array?.length || await Product.countDocuments({ downloads: { $exists: true } });
+    let processed = 1;
+
+    while (true) {
+      const skip = (page - 1) * limit;
+      const products = array.length ? array : await Product.find({ downloads: { $exists: true } }, { article: 1, downloads: 1, downloadsAttached: 1, url: 1 }).skip(skip).limit(limit).exec();
+
+      for (const product of products) {
+
+        console.log('Артикул', product.article);
+
+        const downloads = await Media.find({
+          _id: { $in: product.downloads }
+        }).select('translatedName');
+
+        const fileNames = downloads.map(file => file.translatedName);
+        const response = await fetch(product.url);
+        await sleep(1000);
+        let data = await extractHtml(response.body);
+        console.log('Названия в базе', fileNames);
+
+        io.to(taskId).emit("progress", {
+          processed,
+          total,
+          current: product.article,
+          percent: (processed / total) * 100,
+        });
+
+        processed += 1;
+      }
+
+      if (products.length !== limit || processed === total) break;
+      page += 1;
+    }
+
+    io.to(taskId).emit("completed", {
+      total,
+      processed
+    });
+
+  } catch(err) {
+    console.log(err);
+    io.to(taskId).emit("failed", {
+      message: err.message
+    });
+  }
+}
+
+async function checkProductsMediaFiles(req, res) {
+  const io = req.app.get("io");
+  const taskId = crypto.randomUUID();
+
+  const products = req.body || [];
+  processHoroshopMediaProducts(taskId, io, products, req.user.user).catch(console.error);
+
+  res.json({ taskId });
+}
+
 module.exports = {
   getAll,
   search,
@@ -854,8 +976,10 @@ module.exports = {
   getProductsFromSd,
   getProductTranslate,
   chechSendedProducts,
+  getProductsWithMedia,
   addToPurchaseRequest,
   sendAvailabilityTable,
   getAllPurchaseRequests,
+  checkProductsMediaFiles,
   removeFromPurchaseRequest,
 };

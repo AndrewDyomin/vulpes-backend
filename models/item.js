@@ -287,6 +287,14 @@ const itemSchema = new mongoose.Schema({
   downloads: {
     type: Array,
     default: [],
+  }, 
+  downloadsAttached: {
+    type: Boolean,
+    default: false,
+  },
+  url: {
+    type: String,
+    default: '',
   }
 });
 

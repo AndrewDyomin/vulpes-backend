@@ -2,6 +2,9 @@ const express = require("express");
 const logger = require("morgan");
 const cors = require("cors");
 const path = require("node:path");
+const http = require("node:http");
+const { Server } = require("socket.io");
+
 require("./db");
 require("./helpers/scheduledActions");
 
@@ -23,6 +26,14 @@ const ShelvesRoutes = require('./routes/api/shelves');
 const isAuth = require("./middlewares/isAuth");
 
 const app = express();
+const server = http.createServer(app);
+
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST"]
+  }
+});
 
 const formatsLogger = app.get("env") === "development" ? "dev" : "short";
 
@@ -56,4 +67,18 @@ app.use((err, req, res, next) => {
   res.status(500).json({ message: err.message });
 });
 
-module.exports = app;
+io.on("connection", (socket) => {
+    // console.log("Socket connected:", socket.id);
+
+    socket.on("joinTask", (taskId) => {
+        socket.join(taskId);
+    });
+
+    socket.on("disconnect", () => {
+        // console.log("Socket disconnected:", socket.id);
+    });
+});
+
+app.set("io", io);
+
+module.exports = server;

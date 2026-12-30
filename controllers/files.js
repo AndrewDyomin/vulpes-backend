@@ -284,9 +284,25 @@ async function getXmlToGMC(req, res) {
 }
 
 async function getAllMediaFiles(req, res) {
+  function parseFilter(string) {
+    const query = {};
+    if (string.includes('translated')) {
+      query.translated = { $exists: true, $nin: [null, ''] }
+    }
+    if (string.includes('not_translated')) {
+      query.translated = { $in: [null, ""] }
+    }
+    if (string.includes('id')) {
+      const arr = string.split(", ");
+      query._id = arr[1];
+    }
+
+    return query;
+  }
+
   const page = parseInt(req.query?.page) || 1;
   const limit = parseInt(req.query?.limit) || 20;
-  const filter = req.query?.filter === '' ? {} : {}; // <----- ПРОПИШИ ФИЛЬТР
+  const filter = parseFilter(req.query?.filter || '');
   const skip = (page - 1) * limit;
 
   try {

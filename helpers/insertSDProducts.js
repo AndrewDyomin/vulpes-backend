@@ -128,6 +128,7 @@ async function importProductsFromYML() {
           ? [currentProduct.picture]
           : [],
         params: currentProduct.params,
+        url: currentProduct.url,
       };
 
       if (currentProduct.barcode) {
